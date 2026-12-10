@@ -2,7 +2,8 @@
 #  ⏰ за ~15 минут до начала — со стартовыми составами
 #  🟢 матч начался
 #  🏁 итоговый счёт и авторы голов
-# Запускать каждые 5 минут. Что уже отправлено, помнит файл state/alerts.json.
+# В облаке запускается «будильником» и ждёт матч сам (см. .github/workflows/match-alerts.yml).
+# Что уже отправлено, помнит файл state/alerts.json (в облаке — сохраняется на GitHub сразу после отправки).
 # Проверка без отправки:  ... match-alerts.ps1 -DryRun -Now 2026-11-04T17:28Z -Dates 20261104
 param(
     [switch]$DryRun,
@@ -10,7 +11,8 @@ param(
     [string]$Dates,    # подменить даты поиска, например 20261104
     [string]$TestLineup,
     [switch]$Watch,             # не завершаться, пока идёт/скоро начнётся матч (для облака)
-    [int]$WatchMinutes = 330    # максимум работы в режиме слежения
+    [int]$WatchMinutes = 330,   # максимум работы в режиме слежения
+    [int]$HorizonMinutes = 150  # за сколько минут до матча начинать его «ждать» (облако: 1440 = сутки)
 )
 . (Join-Path $PSScriptRoot 'tg-common.ps1')
 
@@ -368,6 +370,16 @@ function Save-State {
     $keep = [ordered]@{}
     foreach ($k in ($sent.Keys | Sort-Object | Select-Object -Last 200)) { $keep[$k] = $sent[$k] }
     [IO.File]::WriteAllText($stateFile, ($keep | ConvertTo-Json), $Utf8NoBom)
+    # в облаке сразу сохраняем на GitHub: если проверка оборвётся, следующая не пришлёт повтор
+    if ($env:GITHUB_ACTIONS -eq 'true') {
+        git add -- $stateFile 2>$null
+        git diff --cached --quiet 2>$null
+        if ($LASTEXITCODE -ne 0) {
+            git commit -q -m "alerts: update sent state" 2>$null
+            git pull -q --rebase 2>$null
+            git push -q 2>$null
+        }
+    }
 }
 
 Invoke-Check
@@ -380,20 +392,32 @@ if ($Watch) {
     while (([DateTime]::UtcNow - $started).TotalMinutes -lt $WatchMinutes) {
         $active = @($myMatches | Where-Object {
             ($_.State -eq 'in') -or
-            ($_.State -eq 'pre' -and ($_.Kick - $nowUtc).TotalMinutes -le 150 -and ($_.Kick - $nowUtc).TotalMinutes -gt -180) -or
+            ($_.State -eq 'pre' -and ($_.Kick - $nowUtc).TotalMinutes -le $HorizonMinutes -and ($_.Kick - $nowUtc).TotalMinutes -gt -180) -or
             ($_.State -eq 'post' -and -not $sent["$($_.Id):final"])
         })
         if ($active.Count -eq 0) { break }
-        # до «за 15 минут» ещё далеко — спим подольше, иначе — минуту
+        # до «за 15 минут» ещё далеко — спим подольше (но проверяем расписание каждые 20 мин), иначе — минуту
         $next = ($active | Where-Object { $_.State -eq 'pre' } | ForEach-Object { ($_.Kick - $nowUtc).TotalMinutes - $PreWindow } | Measure-Object -Minimum).Minimum
         $sleep = 60
-        if ($null -ne $next -and $next -gt 3 -and -not ($active | Where-Object { $_.State -ne 'pre' })) { $sleep = [Math]::Min(600, [int](($next - 2) * 60)) }
+        if ($null -ne $next -and $next -gt 3 -and -not ($active | Where-Object { $_.State -ne 'pre' })) { $sleep = [Math]::Min(1200, [int](($next - 2) * 60)) }
         $left = [int]($WatchMinutes * 60 - ([DateTime]::UtcNow - $started).TotalSeconds)
         if ($left -le 0) { break }
         $sleep = [Math]::Min($sleep, $left)
         Write-Output ("WATCH: {0} active match(es), next check in {1}s" -f $active.Count, $sleep)
         Start-Sleep -Seconds $sleep
+        # в облаке подтягиваем свежие файлы (например, новый кубковый матч в data/extra-fixtures.json)
+        if ($env:GITHUB_ACTIONS -eq 'true') { git pull -q --rebase 2>$null }
         Invoke-Check
         Save-State
+    }
+    # время работы кончилось, а матч ещё впереди или идёт — просим GitHub запустить проверку заново
+    $still = @($myMatches | Where-Object {
+        ($_.State -eq 'in') -or
+        ($_.State -eq 'pre' -and ($_.Kick - $nowUtc).TotalMinutes -le $HorizonMinutes -and ($_.Kick - $nowUtc).TotalMinutes -gt -180) -or
+        ($_.State -eq 'post' -and -not $sent["$($_.Id):final"])
+    })
+    if ($still.Count -gt 0) {
+        Write-Output "CHAIN: match still ahead, asking for a new run"
+        if ($env:GITHUB_OUTPUT) { Add-Content -Path $env:GITHUB_OUTPUT -Value 'chain=true' }
     }
 }
