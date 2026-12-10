@@ -1,14 +1,25 @@
 # Оповещения о матчах Реала и Зенита: за 15 минут (с составом), начало, итог.
-# GitHub запускает проверку примерно каждые 5 минут (иногда с опозданием на несколько минут).
+#
+# Как запускается (расписанию GitHub полагаться нельзя — оно сильно опаздывает):
+#  1. Каждое утро облачный Claude меняет файл state/wake.txt — это сразу запускает проверку («будильник»).
+#  2. Если в ближайшие сутки есть матч, проверка не завершается, а ждёт его и следит за игрой.
+#     Через ~5,5 часа (лимит GitHub — 6 ч) она сама запускает себя заново, пока матч не закончится.
+#  3. Расписание ниже — только запасной вариант, если цепочка оборвётся.
 name: Match alerts
 
 on:
+  push:
+    branches: [main]
+    paths:
+      - "state/wake.txt"
+      - "data/extra-fixtures.json"
   schedule:
-    - cron: "*/5 * * * *"
+    - cron: "*/30 * * * *"
   workflow_dispatch: {}
 
 permissions:
   contents: write
+  actions: write
 
 concurrency:
   group: match-alerts
@@ -17,24 +28,34 @@ concurrency:
 jobs:
   check:
     runs-on: ubuntu-latest
-    # если матч скоро или идёт, скрипт остаётся следить за ним (до ~5,5 часа)
-    timeout-minutes: 345
+    timeout-minutes: 350
     steps:
       - uses: actions/checkout@v4
 
+      - name: Configure git
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+
       - name: Check matches and send alerts
+        id: check
         shell: pwsh
         env:
           TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
           TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
-        run: ./scripts/match-alerts.ps1 -Watch
+        run: ./scripts/match-alerts.ps1 -Watch -WatchMinutes 330 -HorizonMinutes 1440
 
       - name: Remember what was sent
+        if: always()
         run: |
-          git config user.name "github-actions[bot]"
-          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
           git add state
           if git diff --cached --quiet; then exit 0; fi
           git commit -m "alerts: update sent state"
           git pull --rebase --quiet || true
           git push
+
+      - name: Restart itself if the match is still ahead
+        if: steps.check.outputs.chain == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh workflow run match-alerts.yml --ref main
