@@ -3,12 +3,15 @@
 # Ветка перезаписывается каждый раз, поэтому репозиторий не разрастается.
 name: Collect sources
 
+# Главный запуск — по просьбе утреннего Claude: он меняет state/collect-request.txt и ждёт свежую ветку.
+# Расписание — запасной вариант (GitHub может опаздывать на много часов).
 on:
   schedule:
-    - cron: "15 3 * * *"   # 06:15 МСК / 07:15 Тбилиси (GitHub может запускать с опозданием до часа)
+    - cron: "15 3 * * *"
   push:
     branches: [main]
     paths:
+      - "state/collect-request.txt"
       - "scripts/collect-sources.ps1"
       - ".github/workflows/collect-sources.yml"
   workflow_dispatch: {}
@@ -35,8 +38,9 @@ jobs:
         run: |
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          REQ=$(cat state/collect-request.txt 2>/dev/null | head -c 64 || true)
           git checkout --orphan sources-tmp
           git reset --quiet
           git add -f sources
-          git commit --quiet -m "sources $(TZ=Europe/Moscow date '+%F %H:%M') MSK"
+          git commit --quiet -m "sources $(TZ=Europe/Moscow date '+%F %H:%M') MSK req=${REQ}"
           git push --force origin sources-tmp:sources
