@@ -1,6 +1,5 @@
 {
   "_comment": "Русские имена игроков для оповещений. Ключ — имя как в ESPN. Агент дополняет словарь, когда в составе появляется новый игрок.",
-
   "Javier Navarro": "Хавьер Наварро",
   "Thibaut Courtois": "Тибо Куртуа",
   "Andriy Lunin": "Андрий Лунин",
@@ -37,7 +36,6 @@
   "Daniel Yañez": "Даниэль Яньес",
   "Carlos Espí": "Карлос Эспи",
   "Yan Diomande": "Ян Диоманде",
-
   "Denis Adamov": "Денис Адамов",
   "Daniil Odoevskiy": "Даниил Одоевский",
   "Bogdan Moskvichev": "Богдан Москвичёв",
@@ -68,11 +66,11 @@
   "Felipe": "Фелипе Аугусто",
   "Pedro Henrique": "Педро Энрике",
   "Vadim Shilov": "Вадим Шилов",
-
   "Matvei Safonov": "Матвей Сафонов",
   "Matvey Safonov": "Матвей Сафонов",
   "Aleksei Batrakov": "Алексей Батраков",
   "Aleksey Batrakov": "Алексей Батраков",
   "Erling Haaland": "Эрлинг Холанд",
-  "Cristiano Ronaldo": "Криштиану Роналду"
+  "Cristiano Ronaldo": "Криштиану Роналду",
+  "Franco Mastantuono": "Франко Мастантуоно"
 }
